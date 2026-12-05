@@ -1,48 +1,159 @@
-# 🦠 COVID-19 Global Data Exploration — SQL Project
+/*
+Covid 19 Data Exploration 
 
-## 📌 Project Overview
-This project explores global **COVID-19** infection, mortality, and vaccination trends using **SQL Server (T-SQL)**. By querying two relational tables (`CovidDeaths` and `CovidVaccinations`), the analysis calculates country-level infection rates, mortality percentages, global totals, and rolling vaccination progress over time.
+Skills used: Joins, CTE's, Temp Tables, Windows Functions, Aggregate Functions, Creating Views, Converting Data Types
 
----
+*/
 
-## 📁 Repository Structure
-```text
-├── Covid_19_Data_Exploration.sql    # Main T-SQL exploration script
-├── CovidDeaths.xlsx                 # Dataset containing daily cases, deaths, and population
-├── CovidVaccinations.xlsx           # Dataset containing daily vaccination metrics
-└── README.md                        # Project documentation
-```
+Select *
+From PortfolioProject..CovidDeaths
+Where continent is not null 
+order by 3,4
 
----
 
-## 🧰 SQL Skills & Techniques Demonstrated
-- **Joins:** Combined `CovidDeaths` and `CovidVaccinations` on `location` and `date` to correlate population metrics with vaccination rollouts.
-- **Window Functions:** Used `SUM(...) OVER (Partition by ... Order by ...)` to calculate cumulative rolling vaccination counts by country.
-- **Common Table Expressions (CTEs):** Built `PopvsVac` to compute rolling vaccination percentages cleanly in a single query flow.
-- **Temporary Tables:** Created and populated `#PercentPopulationVaccinated` (`DROP Table if exists`) for reusable intermediate calculations.
-- **Views:** Created a persistent database view (`PercentPopulationVaccinated`) to serve downstream visualization tools like Power BI or Tableau.
-- **Aggregate Functions & Data Type Conversion:** Applied `MAX()`, `SUM()`, `CAST()`, and `CONVERT()` to handle string-formatted numeric fields and summarize metrics by country and continent.
+-- Select Data that we are going to be starting with
 
----
+Select Location, date, total_cases, new_cases, total_deaths, population
+From PortfolioProject..CovidDeaths
+Where continent is not null 
+order by 1,2
 
-## 🔍 Key Queries & Analytical Breakdown
-1. **Case Fatality Rate (`Total Cases vs. Total Deaths`):** Tracks the daily likelihood of dying if infected with COVID-19 (filtered for the United States and adaptable to any country).
-2. **Population Infection Rate (`Total Cases vs. Population`):** Measures what percentage of a country's population contracted the virus over time.
-3. **Highest Infection Rate by Country:** Ranks nations by peak infection count relative to total population (`MAX((total_cases/population)) * 100`).
-4. **Highest Death Count by Country & Continent:** Aggregates total fatalities across countries and rolls up numbers by continent (`Where continent is not null`).
-5. **Global Summary Metrics:** Calculates worldwide total cases, total deaths, and overall death percentage across all records.
-6. **Rolling Vaccination Progress (`Population vs. Vaccinations`):** Tracks cumulative people vaccinated per country using a partitioned window function, exposed via a **CTE**, **Temp Table**, and **SQL View**.
 
----
+-- Total Cases vs Total Deaths
+-- Shows likelihood of dying if you contract covid in your country
 
-## 🚀 How to Run This Project
-1. Download the `CovidDeaths` and `CovidVaccinations` datasets (sourced from *Our World in Data*) and import them into a SQL Server database named `PortfolioProject`.
-2. Open `Covid_19_Data_Exploration.sql` in **SQL Server Management Studio (SSMS)** or **Azure Data Studio**.
-3. Execute the script sequentially to inspect query outputs and generate the `PercentPopulationVaccinated` view.
+Select Location, date, total_cases,total_deaths, (total_deaths/total_cases)*100 as DeathPercentage
+From PortfolioProject..CovidDeaths
+Where location like '%states%'
+and continent is not null 
+order by 1,2
 
----
 
-## 📬 Connect & Contact
-- **GitHub:** [@your-username](https://github.com)
-- **LinkedIn:** [Your Name](https://linkedin.com)
-- **Email:** your.email@example.com
+-- Total Cases vs Population
+-- Shows what percentage of population infected with Covid
+
+Select Location, date, Population, total_cases,  (total_cases/population)*100 as PercentPopulationInfected
+From PortfolioProject..CovidDeaths
+--Where location like '%states%'
+order by 1,2
+
+
+-- Countries with Highest Infection Rate compared to Population
+
+Select Location, Population, MAX(total_cases) as HighestInfectionCount,  Max((total_cases/population))*100 as PercentPopulationInfected
+From PortfolioProject..CovidDeaths
+--Where location like '%states%'
+Group by Location, Population
+order by PercentPopulationInfected desc
+
+
+-- Countries with Highest Death Count per Population
+
+Select Location, MAX(cast(Total_deaths as int)) as TotalDeathCount
+From PortfolioProject..CovidDeaths
+--Where location like '%states%'
+Where continent is not null 
+Group by Location
+order by TotalDeathCount desc
+
+
+
+-- BREAKING THINGS DOWN BY CONTINENT
+
+-- Showing contintents with the highest death count per population
+
+Select continent, MAX(cast(Total_deaths as int)) as TotalDeathCount
+From PortfolioProject..CovidDeaths
+--Where location like '%states%'
+Where continent is not null 
+Group by continent
+order by TotalDeathCount desc
+
+
+
+-- GLOBAL NUMBERS
+
+Select SUM(new_cases) as total_cases, SUM(cast(new_deaths as int)) as total_deaths, SUM(cast(new_deaths as int))/SUM(New_Cases)*100 as DeathPercentage
+From PortfolioProject..CovidDeaths
+--Where location like '%states%'
+where continent is not null 
+--Group By date
+order by 1,2
+
+
+
+-- Total Population vs Vaccinations
+-- Shows Percentage of Population that has recieved at least one Covid Vaccine
+
+Select dea.continent, dea.location, dea.date, dea.population, vac.new_vaccinations
+, SUM(CONVERT(int,vac.new_vaccinations)) OVER (Partition by dea.Location Order by dea.location, dea.Date) as RollingPeopleVaccinated
+--, (RollingPeopleVaccinated/population)*100
+From PortfolioProject..CovidDeaths dea
+Join PortfolioProject..CovidVaccinations vac
+	On dea.location = vac.location
+	and dea.date = vac.date
+where dea.continent is not null 
+order by 2,3
+
+
+-- Using CTE to perform Calculation on Partition By in previous query
+
+With PopvsVac (Continent, Location, Date, Population, New_Vaccinations, RollingPeopleVaccinated)
+as
+(
+Select dea.continent, dea.location, dea.date, dea.population, vac.new_vaccinations
+, SUM(CONVERT(int,vac.new_vaccinations)) OVER (Partition by dea.Location Order by dea.location, dea.Date) as RollingPeopleVaccinated
+--, (RollingPeopleVaccinated/population)*100
+From PortfolioProject..CovidDeaths dea
+Join PortfolioProject..CovidVaccinations vac
+	On dea.location = vac.location
+	and dea.date = vac.date
+where dea.continent is not null 
+--order by 2,3
+)
+Select *, (RollingPeopleVaccinated/Population)*100
+From PopvsVac
+
+
+
+-- Using Temp Table to perform Calculation on Partition By in previous query
+
+DROP Table if exists #PercentPopulationVaccinated
+Create Table #PercentPopulationVaccinated
+(
+Continent nvarchar(255),
+Location nvarchar(255),
+Date datetime,
+Population numeric,
+New_vaccinations numeric,
+RollingPeopleVaccinated numeric
+)
+
+Insert into #PercentPopulationVaccinated
+Select dea.continent, dea.location, dea.date, dea.population, vac.new_vaccinations
+, SUM(CONVERT(int,vac.new_vaccinations)) OVER (Partition by dea.Location Order by dea.location, dea.Date) as RollingPeopleVaccinated
+--, (RollingPeopleVaccinated/population)*100
+From PortfolioProject..CovidDeaths dea
+Join PortfolioProject..CovidVaccinations vac
+	On dea.location = vac.location
+	and dea.date = vac.date
+--where dea.continent is not null 
+--order by 2,3
+
+Select *, (RollingPeopleVaccinated/Population)*100
+From #PercentPopulationVaccinated
+
+
+
+
+-- Creating View to store data for later visualizations
+
+Create View PercentPopulationVaccinated as
+Select dea.continent, dea.location, dea.date, dea.population, vac.new_vaccinations
+, SUM(CONVERT(int,vac.new_vaccinations)) OVER (Partition by dea.Location Order by dea.location, dea.Date) as RollingPeopleVaccinated
+--, (RollingPeopleVaccinated/population)*100
+From PortfolioProject..CovidDeaths dea
+Join PortfolioProject..CovidVaccinations vac
+	On dea.location = vac.location
+	and dea.date = vac.date
+where dea.continent is not null
